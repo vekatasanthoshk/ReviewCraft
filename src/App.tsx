@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { GoogleGenAI, Type } from '@google/genai';
 import { motion } from 'motion/react';
-import { Star, Link as LinkIcon, MessageSquare, History, Sparkles, Copy, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Star, Link as LinkIcon, MessageSquare, History, Sparkles, Copy, CheckCircle2, ArrowRight, ExternalLink } from 'lucide-react';
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
@@ -11,6 +11,8 @@ export default function App() {
   const [previousReviews, setPreviousReviews] = useState('');
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [businessName, setBusinessName] = useState('');
+  const [googleBusinessUrl, setGoogleBusinessUrl] = useState('');
   const [error, setError] = useState('');
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
@@ -23,6 +25,8 @@ export default function App() {
     setLoading(true);
     setError('');
     setSuggestions([]);
+    setBusinessName('');
+    setGoogleBusinessUrl('');
     
     try {
       const prompt = `
@@ -33,10 +37,16 @@ ${previousReviews ? `Previous Reviews (for tone/style reference): ${previousRevi
 
 Based on the customer's rough opinion and the business context, generate 3 different well-written review suggestions.
 Make sure the reviews accurately reflect the customer's sentiment.
-Provide the output as a JSON object with a 'suggestions' array. Each item should have 'tone' (string), 'content' (string), and 'rating' (number 1-5).
+Also, determine the 'businessName' from the URL or context.
+Provide a 'googleBusinessUrl' which should be a direct link to their Google Maps/Business review page. If you cannot find the exact review page, provide a Google Maps search URL for the business name (e.g., https://www.google.com/maps/search/?api=1&query=Business+Name).
+
+Provide the output as a JSON object with 'businessName' (string), 'googleBusinessUrl' (string), and a 'suggestions' array. Each item in 'suggestions' should have 'tone' (string), 'content' (string), and 'rating' (number 1-5).
 `;
 
-      const tools = url ? [{ urlContext: {} }] : undefined;
+      const tools: any[] = [{ googleSearch: {} }];
+      if (url) {
+        tools.push({ urlContext: {} });
+      }
 
       const response = await ai.models.generateContent({
         model: 'gemini-3-flash-preview',
@@ -47,6 +57,8 @@ Provide the output as a JSON object with a 'suggestions' array. Each item should
           responseSchema: {
             type: Type.OBJECT,
             properties: {
+              businessName: { type: Type.STRING },
+              googleBusinessUrl: { type: Type.STRING },
               suggestions: {
                 type: Type.ARRAY,
                 items: {
@@ -68,6 +80,8 @@ Provide the output as a JSON object with a 'suggestions' array. Each item should
       if (response.text) {
         const data = JSON.parse(response.text);
         setSuggestions(data.suggestions || []);
+        setBusinessName(data.businessName || '');
+        setGoogleBusinessUrl(data.googleBusinessUrl || '');
       } else {
         setError('Failed to generate suggestions. Please try again.');
       }
@@ -83,6 +97,13 @@ Provide the output as a JSON object with a 'suggestions' array. Each item should
     navigator.clipboard.writeText(text);
     setCopiedIndex(index);
     setTimeout(() => setCopiedIndex(null), 2000);
+  };
+
+  const getRedirectUrl = () => {
+    if (googleBusinessUrl) return googleBusinessUrl;
+    if (businessName) return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(businessName)}`;
+    if (url) return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(url)}`;
+    return 'https://www.google.com/maps';
   };
 
   return (
@@ -233,6 +254,20 @@ Provide the output as a JSON object with a 'suggestions' array. Each item should
                 <p className="text-slate-700 leading-relaxed whitespace-pre-wrap">
                   {suggestion.content}
                 </p>
+                
+                <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end">
+                  <a 
+                    href={getRedirectUrl()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => copyToClipboard(suggestion.content, idx)}
+                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white hover:bg-indigo-700 rounded-lg text-sm font-medium transition-colors"
+                  >
+                    <Copy size={16} />
+                    Copy & Go to Google Reviews
+                    <ExternalLink size={16} />
+                  </a>
+                </div>
               </motion.div>
             ))}
           </div>
